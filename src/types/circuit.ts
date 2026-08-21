@@ -229,3 +229,21 @@ export interface ComponentDefinition {
   pins: PinDefinition[];
 }
 
+export interface CircuitProject {
+  id: string;
+  name: string;
+  description?: string;
+  version: string;
+  createdAt: number;
+  updatedAt: number;
+  targetMcu: string;
+  components: CircuitComponent[];
+  wires: Wire[];
+  code: string;
+  preview?: {
+    componentCount: number;
+    wireCount: number;
+    targetMcu: string;
+  };
+}
+

@@ -23,9 +23,18 @@ import { AICircuitGenerator } from './components/ai/AICircuitGenerator';
 import { AIErcDebugger } from './components/ai/AIErcDebugger';
 import { AILayoutOptimizer } from './components/ai/AILayoutOptimizer';
 import { AIChatDrawer } from './components/ai/AIChatDrawer';
+import { ProjectManagerModal } from './components/project/ProjectManagerModal';
+import { NewProjectModal } from './components/project/NewProjectModal';
+import { saveProjectToStorage, exportProjectAsJSON } from './services/projectStorage';
+import { Check } from 'lucide-react';
 
 export default function App() {
   const initialTemplate = STARTER_TEMPLATES[0];
+
+  // Project Info & Storage
+  const [projectId, setProjectId] = useState<string>(`proj_${initialTemplate.id}`);
+  const [projectDescription, setProjectDescription] = useState<string>(initialTemplate.description);
+  const [saveToast, setSaveToast] = useState<string | null>(null);
 
   // Circuit Canvas States
   const [components, setComponents] = useState<CircuitComponent[]>(() =>
@@ -71,6 +80,8 @@ export default function App() {
   const [isAIErcOpen, setIsAIErcOpen] = useState(false);
   const [isAIOptimizeOpen, setIsAIOptimizeOpen] = useState(false);
   const [isAIChatOpen, setIsAIChatOpen] = useState(false);
+  const [isProjectManagerOpen, setIsProjectManagerOpen] = useState(false);
+  const [isNewProjectOpen, setIsNewProjectOpen] = useState(false);
 
   // Simulation Singletons
   const simulatorRef = useRef<CircuitSimulator>(new CircuitSimulator());
@@ -171,28 +182,26 @@ export default function App() {
     }
   };
 
-  // Load Starter Template
-  const handleLoadTemplate = (templateId: string) => {
-    const tmpl = STARTER_TEMPLATES.find((t) => t.id === templateId);
-    if (!tmpl) return;
-
+  // Handle Load Project (from LocalStorage, JSON import, or Template)
+  const handleLoadProject = (proj: {
+    id?: string;
+    name: string;
+    description?: string;
+    targetMcu: string;
+    components: CircuitComponent[];
+    wires: Wire[];
+    code: string;
+  }) => {
     if (simulationState.isRunning) {
       simulatorRef.current.stop();
     }
-
-    const loadedComps = tmpl.components.map((c) => {
-      const meta = COMPONENT_CATALOG[c.type] || COMPONENT_CATALOG['arduino-uno'];
-      return {
-        ...c,
-        pins: c.pins.length > 0 ? c.pins : JSON.parse(JSON.stringify(meta.pins)),
-      };
-    });
-
-    setComponents(loadedComps);
-    setWires(tmpl.wires);
-    setCode(tmpl.code);
-    setTargetMcu(tmpl.targetMcu);
-    setProjectName(tmpl.name);
+    setProjectId(proj.id || `proj_${Date.now().toString(36)}`);
+    setProjectName(proj.name);
+    setProjectDescription(proj.description || '');
+    setTargetMcu(proj.targetMcu);
+    setComponents(proj.components);
+    setWires(proj.wires);
+    setCode(proj.code);
     setSelectedCompId(null);
     setSelectedWireId(null);
     setSerialLogs([]);
@@ -207,6 +216,98 @@ export default function App() {
       servoAngles: {},
       relayStates: {},
       oledBuffer: { lines: [] },
+    });
+    setSaveToast(`Loaded "${proj.name}"`);
+    setTimeout(() => setSaveToast(null), 2500);
+  };
+
+  // Quick Save Active Project
+  const handleQuickSave = () => {
+    const saved = saveProjectToStorage({
+      id: projectId,
+      name: projectName,
+      description: projectDescription,
+      targetMcu,
+      components,
+      wires,
+      code,
+    });
+    setProjectId(saved.id);
+    setSaveToast(`Saved "${saved.name}" to workspace`);
+    setTimeout(() => setSaveToast(null), 2500);
+  };
+
+  // Global Keyboard Shortcuts (Ctrl+S to Save, Ctrl+O to Open, Ctrl+N for New Project)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        if (e.key.toLowerCase() === 's') {
+          e.preventDefault();
+          handleQuickSave();
+        } else if (e.key.toLowerCase() === 'o') {
+          e.preventDefault();
+          setIsProjectManagerOpen(true);
+        } else if (e.key.toLowerCase() === 'n') {
+          e.preventDefault();
+          setIsNewProjectOpen(true);
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [projectId, projectName, projectDescription, targetMcu, components, wires, code]);
+
+  // Handle Create New Project
+  const handleCreateNewProject = (newProj: {
+    name: string;
+    description: string;
+    targetMcu: string;
+    components: CircuitComponent[];
+    wires: Wire[];
+    code: string;
+  }) => {
+    const newId = `proj_${Date.now().toString(36)}`;
+    handleLoadProject({
+      id: newId,
+      name: newProj.name,
+      description: newProj.description,
+      targetMcu: newProj.targetMcu,
+      components: newProj.components,
+      wires: newProj.wires,
+      code: newProj.code,
+    });
+    // Auto-save new project
+    saveProjectToStorage({
+      id: newId,
+      name: newProj.name,
+      description: newProj.description,
+      targetMcu: newProj.targetMcu,
+      components: newProj.components,
+      wires: newProj.wires,
+      code: newProj.code,
+    });
+    setSaveToast(`Created new project "${newProj.name}"`);
+    setTimeout(() => setSaveToast(null), 2500);
+  };
+
+  // Load Starter Template
+  const handleLoadTemplate = (templateId: string) => {
+    const tmpl = STARTER_TEMPLATES.find((t) => t.id === templateId);
+    if (!tmpl) return;
+    handleLoadProject({
+      id: `proj_${tmpl.id}`,
+      name: tmpl.name,
+      description: tmpl.description,
+      targetMcu: tmpl.targetMcu,
+      components: tmpl.components.map((c) => {
+        const meta = COMPONENT_CATALOG[c.type] || COMPONENT_CATALOG['arduino-uno'];
+        return {
+          ...c,
+          pins: c.pins.length > 0 ? c.pins : JSON.parse(JSON.stringify(meta.pins)),
+        };
+      }),
+      wires: tmpl.wires,
+      code: tmpl.code,
     });
   };
 
@@ -354,6 +455,9 @@ export default function App() {
         onOpenAIOptimize={() => setIsAIOptimizeOpen(true)}
         onToggleAIChat={() => setIsAIChatOpen(!isAIChatOpen)}
         onLoadTemplate={handleLoadTemplate}
+        onOpenNewProject={() => setIsNewProjectOpen(true)}
+        onOpenProjectManager={() => setIsProjectManagerOpen(true)}
+        onQuickSave={handleQuickSave}
         targetMcu={targetMcu}
       />
 
@@ -478,6 +582,45 @@ export default function App() {
         wires={wires}
         code={code}
       />
+
+      {/* Project Manager & Storage Modal */}
+      <ProjectManagerModal
+        isOpen={isProjectManagerOpen}
+        onClose={() => setIsProjectManagerOpen(false)}
+        onOpenNewProject={() => setIsNewProjectOpen(true)}
+        currentProject={{
+          id: projectId,
+          name: projectName,
+          description: projectDescription,
+          targetMcu,
+          components,
+          wires,
+          code,
+        }}
+        onLoadProject={handleLoadProject}
+        onSaveCurrentSuccess={(savedProj) => {
+          setProjectId(savedProj.id);
+          setProjectName(savedProj.name);
+          setProjectDescription(savedProj.description || '');
+        }}
+      />
+
+      {/* New Project Creator Modal */}
+      <NewProjectModal
+        isOpen={isNewProjectOpen}
+        onClose={() => setIsNewProjectOpen(false)}
+        onCreateProject={handleCreateNewProject}
+      />
+
+      {/* Floating Save / Action Toast Notification */}
+      {saveToast && (
+        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-lg bg-gray-900/95 border border-blue-500/50 text-white text-xs font-medium shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-200">
+          <div className="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0 border border-emerald-500/30">
+            <Check className="w-3.5 h-3.5" />
+          </div>
+          <span>{saveToast}</span>
+        </div>
+      )}
     </div>
   );
 }
