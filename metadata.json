@@ -1,0 +1,6 @@
+{
+  "name": "Tinkered Circuits AI",
+  "description": "Real-time electronic circuit simulation with Arduino/ESP32 virtual MCU code testing, drag-and-drop component library, AI circuit generation, ERC debugger, schematic viewer, and BOM export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
